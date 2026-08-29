@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Endless Runner</title>
+<style>
+html,body{margin:0;height:100%;background:#10151b;color:#fff;font-family:system-ui,sans-serif;display:grid;place-items:center}
+.wrap{width:min(900px,96vw);text-align:center}
+h1{margin:0 0 7px;font-size:28px}
+canvas{width:100%;height:auto;display:block;border:3px solid #222;border-radius:12px;box-shadow:0 12px 40px #0009}
+p{margin:8px 0;color:#dfe6ee}
+kbd{background:#252c36;border:1px solid #4c5665;border-radius:5px;padding:2px 7px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🏃 Endless Runner</h1>
+<canvas id="game" width="800" height="600"></canvas>
+<p><kbd>←</kbd><kbd>→</kbd> Change lane &nbsp; <kbd>↑</kbd> Jump &nbsp; <kbd>↓</kbd> Slide &nbsp; <kbd>R</kbd> Restart</p>
+</div>
+<script>
+const c=document.getElementById("game"),ctx=c.getContext("2d");
+const W=800,H=600,keys={};
+addEventListener("keydown",e=>{
+  const k=e.key.toLowerCase(); keys[k]=true;
+  if(["arrowleft","arrowright","arrowup","arrowdown"," "].includes(k))e.preventDefault();
+  if(k==="r")reset();
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+let player,objects,coins,score,speed,road,gameOver,highScore=Number(localStorage.runnerHigh||0);
+let cooldown={left:0,right:0,jump:0,slide:0};
+
+function reset(){
+  player={lane:1,x:400,y:470,w:44,h:76,vy:0,jumping:false,sliding:false,slideTimer:0};
+  objects=[];coins=[];score=0;speed=5;road=0;gameOver=false;
+  for(let i=0;i<4;i++) addRow(-100-i*145);
+}
+function laneX(lane){return [290,400,510][lane]}
+function addRow(y){
+  const lane=Math.floor(Math.random()*3);
+  const type=Math.random()<.58?"block":(Math.random()<.5?"low":"high");
+  objects.push({lane,y,type,passed:false});
+  if(Math.random()<.72){
+    const cl=Math.floor(Math.random()*3);
+    for(let j=0;j<3;j++)coins.push({lane:cl,y:y-70-j*45,taken:false});
+  }
+}
+function jump(){if(!player.jumping&&!player.sliding){player.vy=-13;player.jumping=true}}
+function update(){
+  if(gameOver)return;
+  speed=Math.min(12,speed+0.0018);
+  road=(road+speed)%80;
+
+  cooldown.left--;cooldown.right--;cooldown.jump--;cooldown.slide--;
+  if(keys["arrowleft"]&&cooldown.left<=0){player.lane=Math.max(0,player.lane-1);cooldown.left=12}
+  if(keys["arrowright"]&&cooldown.right<=0){player.lane=Math.min(2,player.lane+1);cooldown.right=12}
+  if((keys["arrowup"]||keys[" "])&&cooldown.jump<=0){jump();cooldown.jump=15}
+  if(keys["arrowdown"]&&cooldown.slide<=0&&!player.jumping){player.sliding=true;player.slideTimer=25;cooldown.slide=18}
+  if(player.slideTimer>0)player.slideTimer--;else player.sliding=false;
+
+  const target=laneX(player.lane);player.x+=(target-player.x)*.22;
+  if(player.jumping){player.y+=player.vy;player.vy+=.62;if(player.y>=470){player.y=470;player.vy=0;player.jumping=false}}
+
+  for(const o of objects){
+    o.y+=speed;
+    if(o.y>540&&!o.passed){o.passed=true;score+=2}
+    const dx=Math.abs(laneX(o.lane)-player.x);
+    const py=player.sliding?495:player.y;
+    const ph=player.sliding?48:player.h;
+    if(dx<38){
+      let hit=false;
+      if(o.type==="block")hit=(o.y>400&&o.y<520&&!player.jumping);
+      if(o.type==="low")hit=(o.y>425&&o.y<520&&!player.jumping);
+      if(o.type==="high")hit=(o.y>420&&o.y<510&&!player.sliding&&!player.jumping);
+      if(hit){gameOver=true;highScore=Math.max(highScore,score);localStorage.runnerHigh=highScore}
+    }
+  }
+  for(const q of coins){
+    q.y+=speed;
+    if(!q.taken&&Math.abs(laneX(q.lane)-player.x)<32&&Math.abs(q.y-(player.y+28))<45){q.taken=true;score+=10}
+  }
+  objects=objects.filter(o=>o.y<H+100);
+  coins=coins.filter(q=>q.y<H+50);
+  if(objects.length<5)addRow(-80);
+}
+function drawBackground(){
+  ctx.fillStyle="#87c9e8";ctx.fillRect(0,0,W,H);
+  // jungle sides
+  ctx.fillStyle="#4d9a4c";ctx.fillRect(0,0,210,H);ctx.fillRect(590,0,210,H);
+  for(let y=50;y<H;y+=105){
+    ctx.fillStyle="#2f733d";
+    for(let x=25;x<190;x+=70){ctx.beginPath();ctx.arc(x,y,24,0,Math.PI*2);ctx.fill();ctx.fillRect(x-5,y,10,55)}
+    for(let x=615;x<780;x+=70){ctx.beginPath();ctx.arc(x,y+30,24,0,Math.PI*2);ctx.fill();ctx.fillRect(x-5,y+30,10,55)}
+  }
+  // path
+  ctx.fillStyle="#b88a4c";ctx.beginPath();ctx.moveTo(250,0);ctx.lineTo(550,0);ctx.lineTo(700,H);ctx.lineTo(100,H);ctx.closePath();ctx.fill();
+  // perspective lane markings
+  ctx.strokeStyle="#ead49b";ctx.lineWidth=5;ctx.setLineDash([35,45]);ctx.lineDashOffset=-road;
+  ctx.beginPath();ctx.moveTo(350,0);ctx.lineTo(300,H);ctx.moveTo(450,0);ctx.lineTo(500,H);ctx.stroke();ctx.setLineDash([]);
+}
+function drawCoin(x,y){
+  ctx.fillStyle="#ffd52f";ctx.beginPath();ctx.arc(x,y,12,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle="#b17a00";ctx.lineWidth=3;ctx.stroke();
+  ctx.fillStyle="#fff0a0";ctx.fillRect(x-3,y-8,5,16);
+}
+function drawObject(o){
+  const x=laneX(o.lane);
+  if(o.type==="block"){
+    ctx.fillStyle="#7b4c2d";ctx.fillRect(x-29,o.y-45,58,58);
+    ctx.fillStyle="#a96839";ctx.fillRect(x-22,o.y-38,44,10);
+    ctx.fillStyle="#d9b06c";ctx.fillRect(x-18,o.y-15,14,8);ctx.fillRect(x+5,o.y-15,14,8);
+  }else if(o.type==="low"){
+    ctx.fillStyle="#c93636";ctx.fillRect(x-35,o.y-30,70,18);
+    ctx.fillStyle="#f4d34d";ctx.fillRect(x-25,o.y-28,12,14);ctx.fillRect(x+13,o.y-28,12,14);
+    ctx.fillStyle="#333";ctx.fillRect(x-31,o.y-12,8,20);ctx.fillRect(x+23,o.y-12,8,20);
+  }else{
+    ctx.fillStyle="#4b2d1e";ctx.fillRect(x-30,o.y-55,60,12);
+    ctx.fillRect(x-25,o.y-43,9,48);ctx.fillRect(x+16,o.y-43,9,48);
+    ctx.fillStyle="#c58a42";ctx.fillRect(x-20,o.y-52,40,6);
+  }
+}
+function drawPlayer(){
+  ctx.save();ctx.translate(player.x,player.y);
+  if(player.sliding){
+    ctx.fillStyle="#2768d5";ctx.fillRect(-30,5,58,28);
+    ctx.fillStyle="#ffd0a0";ctx.fillRect(12,0,20,18);
+    ctx.fillStyle="#f04c4c";ctx.fillRect(9,-3,25,7);
+  }else{
+    ctx.fillStyle="#2768d5";ctx.fillRect(-21,-38,42,55);
+    ctx.fillStyle="#ffd0a0";ctx.fillRect(-16,-58,32,25);
+    ctx.fillStyle="#f04c4c";ctx.fillRect(-21,-62,42,10);
+    ctx.fillStyle="#222";ctx.fillRect(5,-49,5,5);
+    ctx.fillStyle="#222";ctx.fillRect(-17,13,12,8);ctx.fillRect(6,13,12,8);
+  }
+  ctx.restore();
+}
+function draw(){
+  drawBackground();
+  for(const q of coins)if(!q.taken)drawCoin(laneX(q.lane),q.y);
+  for(const o of objects)drawObject(o);
+  drawPlayer();
+
+  ctx.fillStyle="rgba(0,0,0,.58)";ctx.fillRect(15,15,300,92);
+  ctx.fillStyle="#fff";ctx.textAlign="left";ctx.font="bold 21px system-ui";
+  ctx.fillText("⭐ Score: "+score,30,47);
+  ctx.fillText("🏆 Best: "+highScore,30,78);
+
+  if(gameOver){
+    ctx.fillStyle="rgba(0,0,0,.7)";ctx.fillRect(0,0,W,H);
+    ctx.textAlign="center";ctx.fillStyle="#fff";ctx.font="bold 46px system-ui";
+    ctx.fillText("OH NO! 😵",W/2,H/2-35);
+    ctx.font="22px system-ui";ctx.fillText("Score: "+score,W/2,H/2+5);
+    ctx.fillText("Press R to run again",W/2,H/2+45);
+  }
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+reset();loop();
+</script>
+</body>
+</html>
